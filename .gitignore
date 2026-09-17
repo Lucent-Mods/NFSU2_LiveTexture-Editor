@@ -1,0 +1,14 @@
+# build output
+obj/
+Release/
+tests/*.obj
+tests/*.exe
+tests/*.dds
+
+# local snapshots taken before bigger changes
+backup/
+
+# Visual Studio
+.vs/
+*.user
+*.log
