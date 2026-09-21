@@ -26,6 +26,7 @@ to people who do not have this plugin.
 - [Configuration](#configuration)
 - [How it works](#how-it-works)
 - [Building](#building)
+- [Antivirus false positives](#antivirus-false-positives)
 - [Troubleshooting](#troubleshooting)
 - [Credits](#credits)
 
@@ -245,6 +246,38 @@ the repository.
 
 The DDS round-trip test is built with `tests\build_test.bat` (adjust the path to `vcvars32.bat` in it)
 and run as `tests\dds_roundtrip.exe`.
+
+## Antivirus false positives
+
+Windows Defender and other scanners sometimes flag the `.asi` as something like
+`Trojan:Win32/Wacatac.C!ml` or `Trojan:Win32/Sabsik.FL.A!ml`. It is a false positive, and it is worth
+understanding why it happens to this kind of tool in particular.
+
+The `!ml` suffix means the verdict comes from a machine-learning heuristic, not from a signature of a
+known malware family. What the heuristic reacts to is the technique, not the intent: a plugin like this
+redirects entries in the game's import table, allocates executable memory and writes jump instructions
+into loaded code. That is what a function hook *is* — and it is also what a code injector does. Every
+ASI plugin, ReShade and most trainers get flagged for it sooner or later. On top of that the file is
+unsigned and downloaded by a handful of people, so it has no reputation to balance the score out.
+
+How volatile these verdicts are: two builds of *identical source code with the same compiler* can land
+on opposite sides, because the optimiser lays the code out slightly differently each time and the
+heuristic works on a fuzzy match of the binary. One build of this plugin was flagged while another one,
+byte-different but functionally the same, was not.
+
+What you can check for yourself:
+
+- The full source is in this repository — build it yourself and you get the same tool.
+- The plugin imports no networking DLLs at all. Its imports are `KERNEL32`, `USER32`, `COMDLG32`
+  (the file dialogs), `SHELL32` (the *open folder* button) and `IMM32` (ImGui's text input). No
+  `WININET`, no `WS2_32`, no `ADVAPI32` — it cannot phone home, touch the registry or start processes.
+- It writes only to its own folder: the `.dds` files you export, the log and the INI.
+- It never injects into any process. Everything it patches is inside the game that loaded it.
+
+If your scanner removes the file, report it as a false positive at
+[Microsoft's submission page](https://www.microsoft.com/en-us/wdsi/filesubmission) — that is the only
+thing that fixes it for everyone rather than just for you. Otherwise add the game's `scripts\` folder
+to your exclusions, and only do that if you got the file from this repository's releases.
 
 ## Troubleshooting
 

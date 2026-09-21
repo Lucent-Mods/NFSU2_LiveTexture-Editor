@@ -35,7 +35,6 @@
       <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)third_party\imgui;$(ProjectDir)third_party\minhook\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <LanguageStandard>stdcpp17</LanguageStandard>
-      <BufferSecurityCheck>false</BufferSecurityCheck>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -58,6 +57,9 @@
     <ClCompile Include="third_party\minhook\src\hook.c" />
     <ClCompile Include="third_party\minhook\src\trampoline.c" />
     <ClCompile Include="third_party\minhook\src\hde\hde32.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="NFSU2_LiveTextures.rc" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="plugin.h" />
