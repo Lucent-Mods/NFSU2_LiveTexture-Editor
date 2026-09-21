@@ -27,6 +27,7 @@ to people who do not have this plugin.
 - [How it works](#how-it-works)
 - [Building](#building)
 - [Antivirus false positives](#antivirus-false-positives)
+  - ["Keylogger" / keyboard capture](#keylogger--keyboard-capture)
 - [Troubleshooting](#troubleshooting)
 - [Credits](#credits)
 
@@ -273,6 +274,40 @@ What you can check for yourself:
   `WININET`, no `WS2_32`, no `ADVAPI32` — it cannot phone home, touch the registry or start processes.
 - It writes only to its own folder: the `.dds` files you export, the log and the INI.
 - It never injects into any process. Everything it patches is inside the game that loaded it.
+
+### "Keylogger" / keyboard capture
+
+Some VirusTotal engines and sandbox reports go further and tag the plugin as a **keylogger**. That
+tag is not pulled out of thin air, and it deserves a straight answer rather than a shrug: the plugin
+really does touch the keyboard, and it uses exactly the APIs a keylogger uses.
+
+Here is every one of them and why it is there.
+
+| What it does | Why |
+|---|---|
+| Calls `GetAsyncKeyState` once per frame | To notice that you pressed the overlay key (F2) when the DirectInput route below is not available. |
+| Hooks `IDirectInputDevice8::GetDeviceState` | This is how the game reads the keyboard. The hook receives the full 256-byte key state array, reads **one** byte - the scan code of the overlay key - and leaves the rest untouched. |
+| Hooks `IDirectInputDevice8::GetDeviceData` | Same thing for buffered input: it looks for the overlay key's scan code and ignores every other event. |
+| Zeroes the game's input buffer | Only while the overlay is open, so typing in the filter box does not also steer the car. That is input *suppression*, and it stops the moment you close the overlay. |
+| Subclasses the game window and forwards messages to Dear ImGui | So the overlay's text box, checkboxes and scrolling work at all. |
+
+An automated analyser sees "reads global key state, intercepts keyboard device reads, hooks the window
+procedure" and reports a keylogger. The description of the *mechanism* is fair. The conclusion about the
+*purpose* is what is wrong, and that part is checkable:
+
+- **Nothing is stored.** There is no keystroke buffer anywhere in the code. The DirectInput hooks keep a
+  single `bool` - "is the overlay key down right now".
+- **Nothing is written.** The only files the plugin creates are the `.dds` textures you export, the
+  `.ini`, the TexWizard `meta.json` and `NFSU2_LiveTextures.log`. Open the log: it contains hook status
+  lines and texture statistics, and never a key. Set `Log=0` and it writes nothing at all.
+- **Nothing can be sent.** The binary imports no networking library - no `WININET`, no `WS2_32`, no
+  `WINHTTP`. A keylogger that cannot store, write or transmit anything is not a keylogger.
+- **It only runs inside the game.** The hooks live in the process that loaded the plugin. Nothing is
+  installed system-wide: no `SetWindowsHookEx`, no driver, no service, no autostart, no registry entry.
+  Close the game and nothing of it remains.
+
+If you want to check rather than trust: build it yourself, or search the sources for the APIs in the
+table above - they appear in `overlay.cpp` and nowhere else, in the few lines shown there.
 
 If your scanner removes the file, report it as a false positive at
 [Microsoft's submission page](https://www.microsoft.com/en-us/wdsi/filesubmission) — that is the only
