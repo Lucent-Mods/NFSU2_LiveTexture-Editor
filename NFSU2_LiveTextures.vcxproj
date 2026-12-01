@@ -47,6 +47,7 @@
     <ClCompile Include="textures.cpp" />
     <ClCompile Include="dds.cpp" />
     <ClCompile Include="overlay.cpp" />
+    <ClCompile Include="inputguard.cpp" />
     <ClCompile Include="third_party\imgui\imgui.cpp" />
     <ClCompile Include="third_party\imgui\imgui_draw.cpp" />
     <ClCompile Include="third_party\imgui\imgui_tables.cpp" />

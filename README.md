@@ -107,7 +107,8 @@ The panel on the right shows the selected texture next to its replacement, and h
 actions: **Highlight**, **Export to folder**, **Export (address)**, **Export as…**, **Import DDS…** and
 **Restore original**.
 
-While the overlay is open the game does not receive keyboard or mouse input (`InputBlock`), so typing in
+While the overlay is open the game does not receive keyboard or mouse input (`InputBlock`, and
+`InputGuardModules` for input plugins that bypass DirectInput), so typing in
 the filter box does not also steer the car. The status line at the top shows how much frame time the
 plugin's hooks take while the overlay is open.
 
@@ -173,6 +174,7 @@ cannot be addressed by TexWizard and are left out.
 | `Overlay` | `Enabled` | `1` | `0` = no overlay and no hotkey; auto apply and hot reload keep working. |
 | | `Key` | `113` (F2) | Virtual-key code: 112 = F1, 114 = F3, 45 = Insert, 36 = Home, 35 = End, … |
 | | `InputBlock` | `1` | Hide keyboard and mouse from the game while the overlay is open. |
+| | `InputGuardModules` | `NFSU_XtendedInput` | Plugins that read the keyboard for the game and have to be held back too. `NFSU_XtendedInput.asi` reads it straight from Windows and never touches DirectInput, so without this the car keeps driving while the overlay is open. A name matches anywhere in the file name; separate several with commas. |
 | | `ThumbSize` | `96` | Grid cell size, 32–256. |
 | | `HoverHighlight` | `1` | Checkerboard on the list entry under the mouse. |
 | `Misc` | `Log` | `1` | Write `NFSU2_LiveTextures.log`. |

@@ -1,6 +1,7 @@
 // NFSU2 LiveTextures - shared interface between the core (dllmain.cpp),
 // the texture registry (textures.cpp) and the ImGui overlay (overlay.cpp).
 #pragma once
+#include "inputguard.h"
 #include <Windows.h>
 #include <d3d9.h>
 
@@ -17,6 +18,7 @@ struct Config {
     int   overlay     = 1;    // 0 = no overlay and no toggle key; auto apply and hot reload keep working
     int   overlayKey  = VK_F2;   // virtual-key code
     int   inputBlock  = 1;    // game ignores keyboard/mouse while the overlay is open
+    char  inputGuardModules[256] = "NFSU_XtendedInput";  // input plugins that read the keyboard for the game (inputguard.cpp)
     int   thumbSize   = 96;   // grid view cell size in pixels
     int   hoverHighlight = 1;  // the texture under the mouse in the list shows the checkerboard while it is hovered
     // [Misc]
@@ -84,3 +86,4 @@ void TexturesBypassEnd();
 const char* FormatName(D3DFORMAT f);
 
 void OverlayInit();   // device hooks (always needed) plus the overlay itself
+void OverlayCatchGameDevice();   // the game's device when its creation went past the import (a D3D9Ex device)

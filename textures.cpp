@@ -345,6 +345,7 @@ void HookTextureRelease(IDirect3DTexture9* tex);
 // Does nothing but mark the thread for the duration of the upload; CreateTextureHook does the rest.
 void __fastcall UploadHook(void* self, void* edx)
 {
+    if (!g_deviceHooked) OverlayCatchGameDevice();   // a D3D9Ex device: created past the import
     t_uploadingInfo = self;
     g_origUpload(self, edx);
     t_uploadingInfo = nullptr;

@@ -45,6 +45,8 @@ void LoadConfig()
     g_cfg.overlay     = GetPrivateProfileIntA("Overlay",  "Enabled",     g_cfg.overlay,     ini);
     g_cfg.overlayKey  = GetPrivateProfileIntA("Overlay",  "Key",         g_cfg.overlayKey,  ini);
     g_cfg.inputBlock  = GetPrivateProfileIntA("Overlay",  "InputBlock",  g_cfg.inputBlock,  ini);
+    GetPrivateProfileStringA("Overlay", "InputGuardModules", g_cfg.inputGuardModules, g_cfg.inputGuardModules,
+                             sizeof(g_cfg.inputGuardModules), ini);
     g_cfg.thumbSize   = GetPrivateProfileIntA("Overlay",  "ThumbSize",   g_cfg.thumbSize,   ini);
     g_cfg.hoverHighlight = GetPrivateProfileIntA("Overlay", "HoverHighlight", g_cfg.hoverHighlight, ini);
     g_cfg.log         = GetPrivateProfileIntA("Misc",     "Log",         g_cfg.log,         ini);
@@ -80,6 +82,7 @@ void SaveConfig()
     WriteInt("Overlay",  "Enabled",     g_cfg.overlay,     ini);
     WriteInt("Overlay",  "Key",         g_cfg.overlayKey,  ini);
     WriteInt("Overlay",  "InputBlock",  g_cfg.inputBlock,  ini);
+    WritePrivateProfileStringA("Overlay", "InputGuardModules", g_cfg.inputGuardModules, ini);
     WriteInt("Overlay",  "ThumbSize",   g_cfg.thumbSize,   ini);
     WriteInt("Overlay",  "HoverHighlight", g_cfg.hoverHighlight, ini);
     WriteInt("Misc",     "Log",         g_cfg.log,         ini);
@@ -118,5 +121,11 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID)
     // runs us before the game's WinMain, so the hooks are in place before the first texture exists.
     TexturesInit();
     OverlayInit();
+    // DirectInput is not the whole story: NFSU_XtendedInput.asi reads the keyboard through Windows
+    // and hands it to the game, so blanking DirectInput alone leaves the car driving.
+    if (g_cfg.overlay && g_cfg.inputBlock) {
+        InputGuard::Install(hModule, g_cfg.inputGuardModules);
+        PluginLog("input: %s", InputGuard::Status());
+    }
     return TRUE;
 }

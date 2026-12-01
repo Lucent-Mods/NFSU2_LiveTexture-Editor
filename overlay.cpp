@@ -7,6 +7,9 @@
 // exists we hook EndScene/Reset (MinHook) and hand the device to
 // textures.cpp. Doing it this early means we are in place before any other
 // plugin wraps or re-hooks the device.
+// A plugin that creates a D3D9Ex device for the game (NFSU2UltimateFix) calls
+// Direct3DCreate9Ex itself, past the import. Then the device is taken from
+// the game's own pointer at the first texture upload (OverlayCatchGameDevice).
 //
 // What we deliberately do not do: patch exports of d3d9.dll, dinput8.dll or
 // user32.dll. Those are shared by every mod in the process (ReShade, other
@@ -151,6 +154,7 @@ HRESULT STDMETHODCALLTYPE GetDeviceStateHook(void* self, DWORD cb, LPVOID data)
 // the buffer, so the game does not get a burst of stale key presses when the overlay closes.
 HRESULT STDMETHODCALLTYPE GetDeviceDataHook(void* self, DWORD cbObj, void* rgdod, LPDWORD pdwInOut, DWORD flags)
 {
+    DWORD capacity = pdwInOut ? *pdwInOut : 0;      // how many entries fit, before the call fills them in
     HRESULT hr = g_origGetDeviceData(self, cbObj, rgdod, pdwInOut, flags);
     if (SUCCEEDED(hr) && rgdod && pdwInOut && IsBlockedDevice(self) && cbObj >= 8) {
         int dik = VkToDik(g_cfg.overlayKey);
@@ -160,7 +164,8 @@ HRESULT STDMETHODCALLTYPE GetDeviceDataHook(void* self, DWORD cbObj, void* rgdod
             if (static_cast<int>(ofs) == dik) { g_dikSeen = true; g_dikKeyDown = (data & 0x80) != 0; }
         }
     }
-    if (OverlayOwnsInput() && IsBlockedDevice(self)) { if (pdwInOut) *pdwInOut = 0; return DI_OK; }
+    if (SUCCEEDED(hr) && pdwInOut && IsBlockedDevice(self) && !(flags & DIGDD_PEEK))
+        *pdwInOut = InputGuard::FilterBufferedData(rgdod, cbObj, capacity, *pdwInOut, OverlayOwnsInput(), self);
     return hr;
 }
 
@@ -182,11 +187,62 @@ HRESULT STDMETHODCALLTYPE DICreateDeviceHook(void* self, REFGUID rguid, void** o
     return hr;
 }
 
+
+// The keyboard the game actually drives with never comes from CreateDevice. NFSU2 uses DirectInput's
+// action mapping: EnumDevicesBySemantics (disassembly 2026-09-23: the call at 0x005D04C5, callback
+// 0x005CA660, keyboards only) hands the device to a callback, and the events carry action ids
+// instead of key codes. CreateDevice only ever yields the mouse and the wheel or pad - which is why
+// blocking input never held the keyboard. So the enumeration is wrapped and our own callback picks
+// the device up on the way to the game's.
+LPDIENUMDEVICESBYSEMANTICSCBA g_gameSemanticsCb = nullptr;
+void*                         g_gameSemanticsRef = nullptr;
+
+BOOL FAR PASCAL SemanticsCallback(LPCDIDEVICEINSTANCEA inst, LPDIRECTINPUTDEVICE8A dev,
+                                  DWORD flags, DWORD remaining, LPVOID)
+{
+    if (dev && inst) {
+        DWORD type = GET_DIDEVICE_TYPE(inst->dwDevType);
+        if ((type == DI8DEVTYPE_KEYBOARD || type == DI8DEVTYPE_MOUSE) && !IsBlockedDevice(dev)) {
+            if (g_blockedCount < 8) g_blockedDevices[g_blockedCount++] = dev;
+            void** vt = *reinterpret_cast<void***>(dev);       // all devices share one vtable
+            if (vt[9] != reinterpret_cast<void*>(&GetDeviceStateHook)) {
+                g_origGetDeviceState = reinterpret_cast<DIGetDeviceState_t>(SwapVtableEntry(dev, 9,  reinterpret_cast<void*>(&GetDeviceStateHook)));
+                g_origGetDeviceData  = reinterpret_cast<DIGetDeviceData_t>(SwapVtableEntry(dev, 10, reinterpret_cast<void*>(&GetDeviceDataHook)));
+            }
+            PluginLog("input: keyboard from the action mapping, blocked while the overlay is open");
+        }
+    }
+    return g_gameSemanticsCb ? g_gameSemanticsCb(inst, dev, flags, remaining, g_gameSemanticsRef)
+                             : DIENUM_CONTINUE;
+}
+
+typedef HRESULT(STDMETHODCALLTYPE* DIEnumBySemantics_t)(void*, LPCSTR, LPDIACTIONFORMATA,
+                                                        LPDIENUMDEVICESBYSEMANTICSCBA, LPVOID, DWORD);
+DIEnumBySemantics_t g_origEnumSemantics = nullptr;
+
+HRESULT STDMETHODCALLTYPE EnumBySemanticsHook(void* self, LPCSTR user, LPDIACTIONFORMATA format,
+                                              LPDIENUMDEVICESBYSEMANTICSCBA callback, LPVOID ref, DWORD flags)
+{
+    if (!callback) return g_origEnumSemantics(self, user, format, callback, ref, flags);
+    // The enumeration is synchronous and single threaded, so one slot for the real callback is enough.
+    LPDIENUMDEVICESBYSEMANTICSCBA prevCb = g_gameSemanticsCb;
+    void* prevRef = g_gameSemanticsRef;
+    g_gameSemanticsCb = callback;
+    g_gameSemanticsRef = ref;
+    HRESULT hr = g_origEnumSemantics(self, user, format, &SemanticsCallback, nullptr, flags);
+    g_gameSemanticsCb = prevCb;
+    g_gameSemanticsRef = prevRef;
+    return hr;
+}
+
 HRESULT WINAPI DirectInput8CreateHook(HINSTANCE h, DWORD ver, REFIID riid, LPVOID* out, LPUNKNOWN outer)
 {
     HRESULT hr = g_origDI8Create(h, ver, riid, out, outer);
-    if (SUCCEEDED(hr) && out && *out && !g_origDICreateDevice)
+    if (SUCCEEDED(hr) && out && *out && !g_origDICreateDevice) {
         g_origDICreateDevice = reinterpret_cast<DICreateDevice_t>(SwapVtableEntry(*out, 3, reinterpret_cast<void*>(&DICreateDeviceHook)));
+        // IDirectInput8 slot 9 = EnumDevicesBySemantics, the keyboard's only way in.
+        g_origEnumSemantics = reinterpret_cast<DIEnumBySemantics_t>(SwapVtableEntry(*out, 9, reinterpret_cast<void*>(&EnumBySemanticsHook)));
+    }
     return hr;
 }
 
@@ -246,6 +302,7 @@ HRESULT APIENTRY EndSceneHook(IDirect3DDevice9* device)
     if (down && !g_keyWasDown) SetVisible(!g_visible);
     g_keyWasDown = down;
     TexturesEndFrame();
+    InputGuard::Tick(OverlayOwnsInput());               // also holds back plugins that read the keyboard for the game
     if (!g_visible) return g_origEndScene(device);      // closed: nothing else runs
 
     ++g_frames;
@@ -303,6 +360,12 @@ HRESULT APIENTRY CreateDeviceHook(IDirect3D9* self, UINT adapter, D3DDEVTYPE typ
     return hr;
 }
 
+// the game's device pointer (0x870974, set by its D3D init 0x5B9B70 before any texture is loaded)
+void CatchGameDevice()
+{
+    if (!g_deviceHooked) HookDeviceVTable(*reinterpret_cast<IDirect3DDevice9**>(0x870974));
+}
+
 IDirect3D9* WINAPI Direct3DCreate9Hook(UINT sdkVersion)
 {
     IDirect3D9* d3d = g_origDirect3DCreate9(sdkVersion);
@@ -314,6 +377,8 @@ IDirect3D9* WINAPI Direct3DCreate9Hook(UINT sdkVersion)
 }
 
 } // namespace
+
+void OverlayCatchGameDevice() { CatchGameDevice(); }
 
 void OverlayInit()
 {
